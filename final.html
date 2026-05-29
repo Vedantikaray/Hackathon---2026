@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRIP · AI Travel Planner</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Caveat:wght@400;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter','system-ui','sans-serif'], hand: ['Caveat','cursive'] },
+          boxShadow: {
+            soft:  '0 4px 24px rgba(0,0,0,0.08)',
+            card:  '0 8px 32px rgba(0,0,0,0.12)',
+            float: '0 16px 48px rgba(0,0,0,0.16)',
+          },
+        }
+      }
+    }
+  </script>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f4f4f5;
+      background-image: radial-gradient(circle, #c4c4c8 1.2px, transparent 1.2px);
+      background-size: 26px 26px;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Animations ── */
+    @keyframes fadeUp   { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes fadeIn   { from { opacity:0; } to { opacity:1; } }
+    @keyframes slideLeft{ from { opacity:0; transform:translateX(-380px); } to { opacity:1; transform:translateX(0); } }
+    @keyframes bounceIn {
+      0%   { opacity:0; transform:translateY(-40px) scale(0.8); }
+      60%  { opacity:1; transform:translateY(6px)   scale(1.05); }
+      100% { opacity:1; transform:translateY(0)     scale(1); }
+    }
+    @keyframes shimmer  { 0%{ background-position:-1000px 0 } 100%{ background-position:1000px 0 } }
+    @keyframes typingBounce { 0%,60%,100%{ transform:translateY(0) } 30%{ transform:translateY(-6px) } }
+    @keyframes float    { 0%,100%{ transform:translateY(0) } 50%{ transform:translateY(-8px) } }
+    @keyframes pulseDot { 0%,100%{ opacity:1 } 50%{ opacity:.4 } }
+    @keyframes scaleIn  { from{opacity:0;transform:scale(0.85)} to{opacity:1;transform:scale(1)} }
+
+    .anim-fade-up   { animation: fadeUp   0.45s cubic-bezier(0.22,1,0.36,1) both; }
+    .anim-fade-in   { animation: fadeIn   0.4s  ease both; }
+    .anim-slide-left{ animation: slideLeft 0.45s cubic-bezier(0.22,1,0.36,1) both; }
+    .anim-bounce-in { animation: bounceIn 0.6s  cubic-bezier(0.34,1.56,0.64,1) both; }
+    .anim-scale-in  { animation: scaleIn  0.4s  cubic-bezier(0.22,1,0.36,1) both; }
+
+    .skeleton {
+      background: linear-gradient(90deg,#ebebeb 25%,#d6d6d6 50%,#ebebeb 75%);
+      background-size: 1000px 100%;
+      animation: shimmer 1.8s infinite linear;
+      border-radius: 8px;
+    }
+
+    /* ── Typing dots ── */
+    .dot1 { animation: typingBounce 0.7s ease-in-out infinite 0s; }
+    .dot2 { animation: typingBounce 0.7s ease-in-out infinite 0.15s; }
+    .dot3 { animation: typingBounce 0.7s ease-in-out infinite 0.3s; }
+
+    /* ── Chat scrollbar ── */
+    .chat-scroll { scrollbar-width:thin; scrollbar-color:#d1d5db transparent; }
+    .chat-scroll::-webkit-scrollbar { width:4px; }
+    .chat-scroll::-webkit-scrollbar-thumb { background:#d1d5db; border-radius:2px; }
+
+    /* ── Leaflet overrides ── */
+    .leaflet-container { border-radius:16px; }
+    .leaflet-popup-content-wrapper { border-radius:14px!important; padding:0!important; box-shadow:0 8px 32px rgba(0,0,0,0.14)!important; border:none!important; }
+    .leaflet-popup-tip-container { display:none!important; }
+    .leaflet-popup-content { margin:0!important; }
+    .leaflet-control-zoom { border-radius:12px!important; border:none!important; box-shadow:0 4px 16px rgba(0,0,0,0.12)!important; }
+    .leaflet-control-zoom a { border-radius:8px!important; border:none!important; color:#374151!important; }
+
+    /* ── City pin marker ── */
+    .city-pin { display:flex; flex-direction:column; align-items:center; cursor:pointer; }
+    .city-pin .dot {
+      width:18px; height:18px;
+      border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);
+      border:2.5px solid white;
+      box-shadow:0 3px 10px rgba(0,0,0,0.25);
+    }
+    .city-pin .lbl {
+      margin-top:5px;
+      font-size:11px; font-weight:700;
+      font-family:'Inter',sans-serif;
+      background:white; color:#1e293b;
+      padding:2px 8px; border-radius:20px;
+      box-shadow:0 2px 8px rgba(0,0,0,0.15);
+      white-space:nowrap;
+    }
+
+    /* ── Button / pill hover ── */
+    .pill-btn { transition: transform 0.15s, box-shadow 0.15s, background 0.15s; cursor:pointer; }
+    .pill-btn:hover { transform:scale(1.04); box-shadow:0 4px 14px rgba(37,99,235,0.22); }
+    .pill-btn:active { transform:scale(0.97); }
+
+    .card-hover { transition: transform 0.2s, box-shadow 0.2s; }
+    .card-hover:hover { transform:translateY(-5px); box-shadow:0 16px 48px rgba(0,0,0,0.14); }
+
+    /* ── Popup card inside leaflet ── */
+    .map-popup-card img { display:block; width:100%; height:112px; object-fit:cover; }
+    .map-popup-card .body { padding:10px 12px 12px; background:white; border-radius:0 0 14px 14px; }
+    .map-popup-card .body h4 { font-size:13px; font-weight:700; color:#1e293b; margin-bottom:3px; }
+    .map-popup-card .body p  { font-size:11px; color:#64748b; line-height:1.4; margin-bottom:6px; }
+    .map-popup-card .tags { display:flex; flex-wrap:wrap; gap:4px; }
+    .map-popup-card .tag  { font-size:10px; font-weight:600; background:#f1f5f9; color:#475569; padding:2px 8px; border-radius:20px; }
+
+    /* ── Spinner ── */
+    .spinner { width:20px;height:20px;border:2.5px solid #2563eb;border-top-color:transparent;border-radius:50%;animation:spin 0.75s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg) } }
+
+    /* ── Right panel fade-slide ── */
+    .panel-enter { animation: fadeUp 0.45s cubic-bezier(0.22,1,0.36,1) both; }
+  </style>
+</head>
+
+<body>
+<div id="root"></div>
+
+<!-- React 18 -->
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<!-- Babel standalone (JSX in browser) -->
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+/* ════════════════════════════════════════════════════════
+   TRIP — single-file React + Leaflet experience
+   ════════════════════════════════════════════════════════ */
+const { useState, useEffect, useRef, useCallback } = React;
+
+/* ── icons ── */
+const IconSend = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+    <path d="M22 2L11 13M22 2L15 22 11 13 2 9l20-7z" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+);
+const IconMic = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/>
+    <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/>
+  </svg>
+);
+const IconPlus = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+    <path d="M12 5v14M5 12h14"/>
+  </svg>
+);
+
+/* ── helpers ── */
+function renderText(text) {
+  return text.split('\n').map((line, i) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/);
+    return (
+      <span key={i}>
+        {parts.map((p, j) =>
+          p.startsWith('**') && p.endsWith('**')
+            ? <strong key={j}>{p.slice(2,-2)}</strong>
+            : p.startsWith('• ')
+              ? <span key={j} style={{display:'block',paddingLeft:12}}>• {p.slice(2)}</span>
+              : <span key={j}>{p}</span>
+        )}
+        {i < text.split('\n').length - 1 && <br />}
+      </span>
+    );
+  });
+}
+
+function StarRow({ rating, reviews }) {
+  return (
+    <div style={{display:'flex',alignItems:'center',gap:3,marginTop:6}}>
+      {[1,2,3,4,5].map(i => (
+        <svg key={i} width="12" height="12" viewBox="0 0 24 24"
+          fill={i<=Math.round(rating)?'#f59e0b':'#e2e8f0'}>
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+        </svg>
+      ))}
+      <span style={{fontSize:12,fontWeight:700,color:'#1e293b',marginLeft:2}}>{rating}</span>
+      <span style={{fontSize:11,color:'#94a3b8'}}>({reviews})</span>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   TYPING INDICATOR
+   ════════════════════════════════════════════════════════ */
+function TypingIndicator() {
+  return (
+    <div style={{
+      display:'inline-flex',alignItems:'center',gap:6,
+      padding:'10px 16px',background:'white',
+      borderRadius:'16px 16px 16px 4px',
+      boxShadow:'0 4px 24px rgba(0,0,0,0.08)',
+      border:'1px solid #f1f5f9',
+    }}>
+      {['dot1','dot2','dot3'].map(c => (
+        <div key={c} className={c} style={{
+          width:8,height:8,borderRadius:'50%',background:'#94a3b8',
+        }} />
+      ))}
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   MMT LOGO
+   ════════════════════════════════════════════════════════ */
+function MMTLogo({ size = 'md' }) {
+  const fs = size === 'sm' ? 13 : 15;
+  return (
+    <div style={{display:'flex',alignItems:'center',gap:4,userSelect:'none'}}>
+      <span style={{fontSize:fs,fontWeight:700,color:'#1e293b',letterSpacing:'-0.3px'}}>make</span>
+      <span style={{fontSize:fs,fontWeight:900,background:'#e8173a',color:'white',
+        padding:'1px 6px',borderRadius:5,letterSpacing:'-0.3px'}}>my</span>
+      <span style={{fontSize:fs,fontWeight:700,color:'#1e293b',letterSpacing:'-0.3px'}}>trip</span>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   COLLAGE HERO (Landing)
+   ════════════════════════════════════════════════════════ */
+function CollageHero() {
+  return (
+    <img
+      src="./collage.png"
+      alt="TRIP"
+      style={{
+        width: 620,
+        maxWidth: '90vw',
+        height: 'auto',
+        userSelect: 'none',
+        pointerEvents: 'none',
+        filter: 'drop-shadow(0 8px 32px rgba(0,0,0,0.12))',
+      }}
+    />
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   LANDING STATE
+   ════════════════════════════════════════════════════════ */
+function LandingState({ onStart }) {
+  const [query, setQuery] = useState('');
+  return (
+    <div style={{width:'100vw',height:'100vh',display:'flex',flexDirection:'column',
+      alignItems:'center',justifyContent:'space-between',paddingBottom:40}}>
+
+      {/* nav */}
+      <nav style={{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',
+        padding:'18px 32px',zIndex:50}}>
+        <div style={{display:'flex',gap:8}}>
+          {['‹','›'].map((ch,i) => (
+            <button key={i} style={{width:36,height:36,background:'white',borderRadius:'50%',
+              border:'none',cursor:'pointer',boxShadow:'0 4px 24px rgba(0,0,0,0.08)',
+              fontSize:18,fontWeight:700,color:'#475569',display:'flex',alignItems:'center',justifyContent:'center'}}>
+              {ch}
+            </button>
+          ))}
+        </div>
+        <MMTLogo />
+        <div style={{display:'flex',gap:8}}>
+          {/* heart */}
+          <button style={{width:40,height:40,background:'white',borderRadius:'50%',border:'none',
+            cursor:'pointer',boxShadow:'0 4px 24px rgba(0,0,0,0.08)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="#2563eb">
+              <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
+            </svg>
+          </button>
+          {/* cart */}
+          <button style={{width:40,height:40,background:'white',borderRadius:'50%',border:'none',
+            cursor:'pointer',boxShadow:'0 4px 24px rgba(0,0,0,0.08)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2" strokeLinecap="round">
+              <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
+              <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6"/>
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      {/* collage */}
+      <div className="anim-fade-in">
+        <CollageHero />
+      </div>
+
+      {/* search */}
+      <div className="anim-fade-up" style={{animationDelay:'0.3s',width:'100%',maxWidth:520,padding:'0 32px'}}>
+        <div style={{display:'flex',alignItems:'center',background:'white',borderRadius:9999,
+          padding:'10px 18px',boxShadow:'0 16px 48px rgba(0,0,0,0.14)',
+          border:'1px solid #f1f5f9',gap:10}}>
+          <button onClick={onStart} style={{width:28,height:28,borderRadius:'50%',
+            border:'2px solid #2563eb',background:'transparent',cursor:'pointer',
+            display:'flex',alignItems:'center',justifyContent:'center',color:'#2563eb',flexShrink:0}}>
+            <IconPlus />
+          </button>
+          <input
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => e.key==='Enter' && onStart()}
+            placeholder="Start your hotel search here"
+            style={{flex:1,border:'none',outline:'none',background:'transparent',
+              fontSize:14,fontWeight:500,color:'#374151',fontFamily:'Inter,sans-serif'}}
+          />
+          <button style={{color:'#94a3b8',background:'none',border:'none',cursor:'pointer',
+            display:'flex',flexShrink:0}}>
+            <IconMic />
+          </button>
+          <button onClick={onStart} style={{width:36,height:36,background:'#2563eb',
+            borderRadius:'50%',border:'none',cursor:'pointer',flexShrink:0,
+            display:'flex',alignItems:'center',justifyContent:'center',
+            boxShadow:'0 4px 14px rgba(37,99,235,0.35)'}}>
+            <IconSend />
+          </button>
+        </div>
+        <p style={{textAlign:'center',fontSize:11,color:'#94a3b8',marginTop:10,fontWeight:500}}>
+          Powered by myra AI, MakeMyTrip in-house AI-bot
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   CHAT PANEL
+   ════════════════════════════════════════════════════════ */
+function ChatPanel({ messages, isTyping, onSelectCity, onSelectVibe, onSelectAction }) {
+  const scrollRef = useRef(null);
+  const time = new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [messages, isTyping]);
+
+  const handlePill = (pill, msgType) => {
+    if (msgType === 'city-suggest') onSelectCity(pill);
+    else if (msgType === 'vibe-filter') onSelectVibe(pill);
+    else onSelectAction(pill);
+  };
+
+  const vibeEmoji = { Cultural:'🏛️','Party & social':'🎉',Relaxed:'🌴','Family Friendly':'👨‍👩‍👧' };
+  const cityEmoji = { 'Chiang Mai':'🏔️', Bangkok:'🏙️', Phuket:'🏝️' };
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',height:'100%',background:'white'}}>
+
+      {/* header */}
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
+        padding:'14px 16px 12px',borderBottom:'1px solid #f1f5f9'}}>
+        <button style={{width:38,height:38,background:'#0f172a',borderRadius:'50%',border:'none',
+          cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round">
+            <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+            <path d="M9 22V12h6v10"/>
+          </svg>
+        </button>
+        <MMTLogo size="sm" />
+        <button style={{width:38,height:38,background:'white',borderRadius:'50%',border:'1px solid #e2e8f0',
+          cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',
+          boxShadow:'0 2px 8px rgba(0,0,0,0.06)'}}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="#2563eb">
+            <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>
+          </svg>
+        </button>
+      </div>
+
+      {/* hero thumb — collage logo */}
+      <div style={{padding:'14px 14px 0'}}>
+        <div style={{borderRadius:18,overflow:'hidden',position:'relative',
+          background:'#f8fafc',boxShadow:'0 4px 16px rgba(0,0,0,0.1)',
+          display:'flex',alignItems:'center',justifyContent:'center',padding:'6px 8px'}}>
+          <img
+            src="./collage.png"
+            alt="TRIP"
+            style={{width:'100%',height:'auto',display:'block',borderRadius:12}}
+          />
+        </div>
+      </div>
+
+      {/* empty state */}
+      {messages.length === 0 && (
+        <div style={{padding:'16px 14px',textAlign:'center'}}>
+          <p style={{fontWeight:700,fontSize:15,color:'#1e293b',marginBottom:4}}>Where'd you like to go, Roshni?</p>
+          <p style={{fontSize:12,color:'#94a3b8',lineHeight:1.5}}>
+            Plan a trip, explore a destination or book a flight…{' '}
+            <span style={{color:'#2563eb',cursor:'pointer'}}>Just ask away</span>
+          </p>
+          <div style={{marginTop:14,textAlign:'left',display:'flex',flexDirection:'column',gap:8}}>
+            {['"Find me the cheapest flight from Delhi to London next month."',
+              '"Book a hotel in Rome near the Colosseum with breakfast and balcony."'].map((t,i) => (
+              <div key={i} style={{paddingLeft:10,borderLeft:'2px solid #e2e8f0'}}>
+                <p style={{fontSize:11,color:'#64748b',fontStyle:'italic'}}>{t}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* messages */}
+      <div ref={scrollRef} className="chat-scroll"
+        style={{flex:1,overflowY:'auto',padding:'12px 14px',display:'flex',flexDirection:'column',gap:12}}>
+        {messages.map((msg, idx) => (
+          <div key={msg.id} className="anim-fade-up"
+            style={{animationDelay:`${idx * 0.05}s`,
+              display:'flex',justifyContent:msg.role==='user'?'flex-end':'flex-start'}}>
+            {msg.role === 'user' ? (
+              <div style={{maxWidth:260}}>
+                <p style={{textAlign:'right',fontSize:10,color:'#94a3b8',marginBottom:3}}>YOU · {time}</p>
+                <div style={{background:'#2563eb',color:'white',borderRadius:'18px 18px 4px 18px',
+                  padding:'10px 14px',boxShadow:'0 4px 12px rgba(37,99,235,0.3)'}}>
+                  <p style={{fontSize:13,fontWeight:500,lineHeight:1.45}}>{msg.content}</p>
+                </div>
+                {msg.reelImage && (
+                  <div style={{marginTop:8,width:152,height:192,borderRadius:18,overflow:'hidden',
+                    boxShadow:'0 8px 24px rgba(0,0,0,0.14)',marginLeft:'auto'}}>
+                    <img src={msg.reelImage} style={{width:'100%',height:'100%',objectFit:'cover'}} alt=""/>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{maxWidth:310}}>
+                <p style={{fontSize:10,color:'#94a3b8',marginBottom:3}}>MYRA · {time}</p>
+
+                {/* city-suggest */}
+                {msg.type === 'city-suggest' && (
+                  <div style={{background:'white',borderRadius:'18px 18px 18px 4px',padding:'12px 14px',
+                    boxShadow:'0 4px 24px rgba(0,0,0,0.08)',border:'1px solid #f1f5f9'}}>
+                    <p style={{fontSize:13,color:'#374151',lineHeight:1.55,marginBottom:8}}>
+                      {renderText(msg.content)}
+                    </p>
+                    <div style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:'#64748b',marginBottom:4}}>
+                      <span>🌍</span><strong style={{color:'#1e293b'}}>Thailand</strong>
+                    </div>
+                    <div style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:'#64748b',marginBottom:10}}>
+                      <span>📅</span><span>14 April – 16 April 2026 (3 days)</span>
+                    </div>
+                    <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+                      {msg.pills.map(p => (
+                        <button key={p} className="pill-btn" onClick={() => handlePill(p, msg.type)}
+                          style={{display:'flex',alignItems:'center',gap:5,padding:'6px 12px',
+                            borderRadius:9999,fontSize:12,fontWeight:600,cursor:'pointer',
+                            background:'#eff6ff',color:'#1d4ed8',border:'1.5px solid #bfdbfe'}}>
+                          <span>{cityEmoji[p]||'📍'}</span>{p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* vibe-filter */}
+                {msg.type === 'vibe-filter' && (
+                  <div style={{background:'white',borderRadius:'18px 18px 18px 4px',padding:'12px 14px',
+                    boxShadow:'0 4px 24px rgba(0,0,0,0.08)',border:'1px solid #f1f5f9'}}>
+                    <p style={{fontSize:13,color:'#374151',lineHeight:1.55,marginBottom:10}}>
+                      {renderText(msg.content)}
+                    </p>
+                    <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+                      {msg.pills.map(p => (
+                        <button key={p} className="pill-btn" onClick={() => handlePill(p, msg.type)}
+                          style={{display:'flex',alignItems:'center',gap:5,padding:'6px 12px',
+                            borderRadius:9999,fontSize:12,fontWeight:600,cursor:'pointer',
+                            background:'#faf5ff',color:'#7e22ce',border:'1.5px solid #e9d5ff'}}>
+                          <span>{vibeEmoji[p]||'✨'}</span>{p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* location-match */}
+                {msg.type === 'location-match' && (
+                  <div style={{background:'white',borderRadius:'18px 18px 18px 4px',
+                    boxShadow:'0 4px 24px rgba(0,0,0,0.08)',border:'1px solid #f1f5f9',overflow:'hidden'}}>
+                    <div style={{padding:'12px 14px'}}>
+                      <p style={{fontSize:13,color:'#374151',lineHeight:1.55,marginBottom:8}}>
+                        {renderText(msg.content)}
+                      </p>
+                      <div style={{display:'flex',alignItems:'center',gap:5,fontSize:12,color:'#64748b',marginBottom:3}}>
+                        <span>🌍</span><strong style={{color:'#1e293b'}}>Thailand, Phuket</strong>
+                      </div>
+                      <div style={{display:'flex',alignItems:'center',gap:5,fontSize:12,color:'#64748b',marginBottom:10}}>
+                        <span>📅</span><span>4 April – 16 April 2026 (3 days)</span>
+                      </div>
+                    </div>
+                    <div style={{margin:'0 14px 12px',background:'#fefce8',border:'1px solid #fde68a',
+                      borderRadius:12,padding:'10px 12px'}}>
+                      <p style={{fontSize:11,fontWeight:700,color:'#92400e',marginBottom:6}}>✨ Why this matches you:</p>
+                      <ul style={{display:'flex',flexDirection:'column',gap:5}}>
+                        {msg.reasons.map(r => (
+                          <li key={r} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,color:'#374151'}}>
+                            <span style={{width:6,height:6,borderRadius:'50%',background:'#f59e0b',flexShrink:0,display:'inline-block'}}/>
+                            {r}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div style={{padding:'0 14px 12px',display:'flex',flexWrap:'wrap',gap:5}}>
+                      {msg.actionPills.map(p => (
+                        <button key={p} className="pill-btn" onClick={() => handlePill(p, msg.type)}
+                          style={{padding:'5px 10px',borderRadius:9999,fontSize:11,fontWeight:600,
+                            cursor:'pointer',background:'#f8fafc',color:'#475569',border:'1px solid #e2e8f0'}}>
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* generic text */}
+                {msg.type === 'text' && (
+                  <div style={{background:'white',borderRadius:'18px 18px 18px 4px',padding:'12px 14px',
+                    boxShadow:'0 4px 24px rgba(0,0,0,0.08)',border:'1px solid #f1f5f9'}}>
+                    <p style={{fontSize:13,color:'#374151',lineHeight:1.55,marginBottom: msg.pills ? 10 : 0}}>
+                      {renderText(msg.content)}
+                    </p>
+                    {msg.pills && (
+                      <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+                        {msg.pills.map(p => (
+                          <button key={p} className="pill-btn" onClick={() => handlePill(p, msg.type)}
+                            style={{padding:'6px 12px',borderRadius:9999,fontSize:12,fontWeight:600,
+                              cursor:'pointer',background:'#eff6ff',color:'#1d4ed8',border:'1.5px solid #bfdbfe'}}>
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+
+        {isTyping && (
+          <div style={{display:'flex',justifyContent:'flex-start'}}>
+            <TypingIndicator />
+          </div>
+        )}
+      </div>
+
+      {/* input bar */}
+      <div style={{padding:'10px 14px 14px',borderTop:'1px solid #f1f5f9'}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,background:'#f8fafc',
+          borderRadius:9999,padding:'8px 14px',border:'1px solid #e2e8f0'}}>
+          <button style={{width:24,height:24,borderRadius:'50%',border:'2px solid #2563eb',
+            background:'transparent',cursor:'pointer',flexShrink:0,
+            display:'flex',alignItems:'center',justifyContent:'center',color:'#2563eb'}}>
+            <IconPlus />
+          </button>
+          <input placeholder="Ask anything"
+            style={{flex:1,border:'none',outline:'none',background:'transparent',
+              fontSize:13,color:'#374151',fontFamily:'Inter,sans-serif'}} />
+          <button style={{color:'#94a3b8',background:'none',border:'none',cursor:'pointer'}}>
+            <IconMic />
+          </button>
+          <button style={{width:32,height:32,background:'#2563eb',borderRadius:'50%',border:'none',
+            cursor:'pointer',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center',
+            boxShadow:'0 4px 12px rgba(37,99,235,0.3)'}}>
+            <IconSend />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   SONGKRAN INFO (right panel — step 2)
+   ════════════════════════════════════════════════════════ */
+/* ════════════════════════════════════════════════════════
+   MAP WITH INTERACTIVE CITY CARDS
+   ════════════════════════════════════════════════════════ */
+const CITY_DATA = [
+  {
+    name: 'Chiang Mai', emoji: '🏔️', bg: '#dbeafe',
+    pin:  { top: '14%', left: '29%' },
+    card: { top: '2%',  left: '33%' },   /* right of pin, near top */
+    color: '#2563eb',
+    img: 'https://images.unsplash.com/photo-1528181304800-259b08848526?w=300&h=140&fit=crop',
+    desc: 'Cultural traditions, historic charm, and legendary water battles in the moat district.',
+    tags: ['Couples', 'Friends', 'Solo'],
+  },
+  {
+    name: 'Bangkok', emoji: '🏙️', bg: '#dcfce7',
+    pin:  { top: '46%', left: '50%' },
+    card: { top: '2%',  left: '40%' },   /* top of map, centred above pin */
+    color: '#2563eb',
+    img: './bangkok.webp',
+    desc: 'Epic street water fights across Silom and Khao San Road with millions of revellers.',
+    tags: ['Couples', 'Friends', 'Solo'],
+  },
+  {
+    name: 'Phuket', emoji: '🏝️', bg: '#fef9c3',
+    pin:  { top: '76%', left: '27%' },
+    card: { top: '42%', left: '14%' },   /* centred on pin, shifted up so card fits in frame */
+    color: '#2563eb',
+    img: './phuket.jpg',
+      desc: 'High-energy beach parties and community Songkran celebrations island-wide.',
+    tags: ['Couples', 'Family', 'Friends'],
+  },
+];
+
+function MapWithPins({ onCityClick, cities }) {
+  /* only one card open at a time; Bangkok auto-opens */
+  const [active, setActive] = useState('Bangkok');
+
+  const open  = (name) => setActive(name);
+  const close = ()     => setActive(null);
+
+  return (
+    <div style={{position:'relative',borderRadius:24,overflow:'hidden',height:560,
+      boxShadow:'0 8px 32px rgba(0,0,0,0.12)'}}>
+      <img src="./map.png"
+        style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:'center top'}} alt=""/>
+      <div style={{position:'absolute',inset:0,
+        background:'rgba(255,255,255,0.04)'}}/>
+
+      {CITY_DATA.map((city, i) => {
+        const isOpen = active === city.name;
+
+        return (
+          <div key={city.name}>
+            {/* ── Pin dot + label badge (always visible) ── */}
+            <div
+              className="anim-bounce-in"
+              onClick={() => isOpen ? close() : open(city.name)}
+              style={{
+                animationDelay: `${0.3 + i * 0.15}s`,
+                position:'absolute', top: city.pin.top, left: city.pin.left,
+                transform:'translate(-50%,-50%)',
+                display:'flex', flexDirection:'column', alignItems:'center',
+                zIndex: 22, cursor:'pointer',
+              }}>
+              {/* dot */}
+              <div style={{
+                width: isOpen ? 18 : 14,
+                height: isOpen ? 18 : 14,
+                borderRadius:'50%',
+                background: city.color,
+                border: isOpen ? '3px solid white' : '2px solid white',
+                boxShadow: isOpen
+                  ? `0 0 0 3px ${city.color}44, 0 4px 12px rgba(0,0,0,0.3)`
+                  : '0 3px 8px rgba(0,0,0,0.22)',
+                transition:'all 0.2s ease',
+              }}/>
+              {/* label pill always visible below dot */}
+              <div style={{
+                marginTop:5,
+                background: isOpen ? city.color : 'white',
+                color: isOpen ? 'white' : '#1e293b',
+                fontSize:11, fontWeight:700,
+                padding:'3px 10px', borderRadius:20,
+                boxShadow:'0 2px 8px rgba(0,0,0,0.14)',
+                whiteSpace:'nowrap',
+                transition:'all 0.2s ease',
+              }}>
+                {city.emoji} {city.name}
+              </div>
+            </div>
+
+            {/* ── Popup card — per-city tuned position ── */}
+            <div style={{
+              position:'absolute',
+              top: city.card.top, left: city.card.left,
+              transform: isOpen ? 'scale(1)' : 'scale(0.88)',
+              opacity: isOpen ? 1 : 0,
+              pointerEvents: isOpen ? 'auto' : 'none',
+              zIndex: 35, width: 200,
+              background:'white', borderRadius:16, overflow:'hidden',
+              boxShadow:'0 10px 32px rgba(0,0,0,0.18)',
+              transition:'opacity 0.22s ease, transform 0.25s cubic-bezier(0.34,1.56,0.64,1)',
+            }}>
+              {/* image row */}
+              <div style={{position:'relative', height:100}}>
+                <img src={city.img}
+                  style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:'center'}} alt=""/>
+                <div style={{position:'absolute',inset:0,
+                  background:'linear-gradient(to top,rgba(0,0,0,0.22),transparent)'}}/>
+                {/* close button */}
+                <button
+                  onClick={e => { e.stopPropagation(); close(); }}
+                  style={{
+                    position:'absolute', top:7, right:7,
+                    width:22, height:22, borderRadius:'50%',
+                    background:'rgba(255,255,255,0.92)', border:'none', cursor:'pointer',
+                    display:'flex', alignItems:'center', justifyContent:'center',
+                    fontSize:13, fontWeight:700, color:'#475569',
+                    boxShadow:'0 2px 6px rgba(0,0,0,0.18)',
+                  }}>×</button>
+              </div>
+              {/* body */}
+              <div style={{padding:'11px 13px 13px'}}>
+                <p style={{fontWeight:700,fontSize:13,color:'#1e293b',marginBottom:4}}>{city.name}</p>
+                <p style={{fontSize:11,color:'#64748b',lineHeight:1.45,marginBottom:8}}>{city.desc}</p>
+                <div style={{display:'flex',flexWrap:'wrap',gap:4,marginBottom:9}}>
+                  {city.tags.map(t => (
+                    <span key={t} style={{fontSize:10,fontWeight:600,background:'#f1f5f9',
+                      color:'#475569',padding:'2px 8px',borderRadius:20}}>{t}</span>
+                  ))}
+                </div>
+                <button
+                  onClick={() => onCityClick(city.name)}
+                  className="pill-btn"
+                  style={{width:'100%',padding:'7px 0',borderRadius:10,border:'none',
+                    background:city.color,color:'white',fontSize:11,fontWeight:700,cursor:'pointer'}}>
+                  Explore {city.name} →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {/* bottom city pills */}
+      <div style={{position:'absolute',bottom:16,left:'50%',transform:'translateX(-50%)',
+        display:'flex',gap:8,zIndex:40}}>
+        {cities.map(c => (
+          <button key={c.name} className="pill-btn" onClick={() => onCityClick(c.name)}
+            style={{display:'flex',alignItems:'center',gap:5,padding:'7px 14px',
+              borderRadius:9999,fontSize:12,fontWeight:700,cursor:'pointer',
+              background:c.bg,color:'#1e293b',border:`1.5px solid ${c.bg}`,
+              boxShadow:'0 4px 16px rgba(0,0,0,0.1)'}}>
+            {c.emoji} {c.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SongkranInfo({ onCityClick }) {
+  const thumbs = [
+    { url:'./f1.jpg', label:'Songkran water fights', play:true },
+    { url:'./f2.jpg', label:'Festival celebrations', play:false },
+    { url:'./f3.jpg', label:"POV: You haven't lived until you've done Songkran", play:false },
+  ];
+  const cities = [
+    { name:'Chiang Mai', emoji:'🏔️', bg:'#dbeafe' },
+    { name:'Bangkok',    emoji:'🏙️', bg:'#dcfce7' },
+    { name:'Phuket',     emoji:'🏝️', bg:'#fef9c3' },
+  ];
+
+  return (
+    <div className="panel-enter" style={{padding:'32px 36px',maxWidth:800,margin:'0 auto'}}>
+      {/* article */}
+      <h1 style={{fontSize:38,fontWeight:700,color:'#2563eb',marginBottom:14,
+        fontFamily:'Georgia,serif',letterSpacing:'-0.5px',lineHeight:1.15}}>
+        Songkran Festival in Thailand
+      </h1>
+      <p style={{fontSize:14.5,color:'#475569',lineHeight:1.7,marginBottom:28}}>
+        Songkran is the <strong style={{color:'#1e293b'}}>Thai New Year festival (April 13–15 annually)</strong>, celebrated
+        as the <strong style={{color:'#1e293b'}}>world's largest water fight</strong> to wash away bad luck, mixed with deep
+        spiritual traditions. Held during the hottest time of year, it features nationwide street water fights and,
+        traditionally, temple visits, merit-making, and pouring water on elders' hands for blessings.
+      </p>
+
+      {/* thumbnails */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:14,marginBottom:28}}>
+        {thumbs.map((t,i) => (
+          <div key={i} className="card-hover"
+            style={{borderRadius:16,overflow:'hidden',position:'relative',height:132,cursor:'pointer',
+              boxShadow:'0 4px 24px rgba(0,0,0,0.08)',animationDelay:`${i*0.08}s`}}>
+            <img src={t.url} style={{width:'100%',height:'100%',objectFit:'cover'}} alt=""/>
+            <div style={{position:'absolute',inset:0,background:'linear-gradient(to top,rgba(0,0,0,0.5),transparent)'}}/>
+            {t.play && (
+              <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
+                <div style={{width:42,height:42,background:'#2563eb',borderRadius:'50%',
+                  display:'flex',alignItems:'center',justifyContent:'center',
+                  boxShadow:'0 4px 16px rgba(37,99,235,0.5)'}}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="white">
+                    <polygon points="5 3 19 12 5 21 5 3"/>
+                  </svg>
+                </div>
+              </div>
+            )}
+            <p style={{position:'absolute',bottom:8,left:10,right:10,
+              color:'white',fontSize:10,fontWeight:600,lineHeight:1.3}}>{t.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* mini map image with interactive pins */}
+      <MapWithPins onCityClick={onCityClick} cities={cities} />
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   LEAFLET MAP (Phuket)
+   ════════════════════════════════════════════════════════ */
+function PhuketMap({ highlightedCity }) {
+  const mapRef    = useRef(null);
+  const mapInst   = useRef(null);
+  const markersRef = useRef([]);
+
+  const phuketLocations = [
+    {
+      name:'Pa Tong', pos:[7.8993,98.2942], color:'#e8173a',
+      desc:'High-energy water fights, party crowds, nightlife.',
+      tags:['Friends','Solo'],
+      img:'https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=260&h=120&fit=crop',
+    },
+    {
+      name:'Phuket Old Town', pos:[7.8804,98.3923], color:'#2563eb', highlight:true,
+      desc:'Heritage streets, community celebrations, more cultural vibe.',
+      tags:['Solo','Couples','Friends'],
+      img:'https://images.unsplash.com/photo-1528360983277-13d401cdc186?w=260&h=120&fit=crop',
+    },
+    {
+      name:'Karon / Kata Beach', pos:[7.8443,98.2966], color:'#f97316',
+      desc:'Relaxed beachside atmosphere with family-friendly fun.',
+      tags:['Couples','Family'],
+      img:'https://images.unsplash.com/photo-1519451241324-20b4ea2c4220?w=260&h=120&fit=crop',
+    },
+  ];
+
+  const buildPopupHtml = (loc) => `
+    <div class="map-popup-card" style="width:200px;border-radius:14px;overflow:hidden">
+      <img src="${loc.img}" style="width:100%;height:90px;object-fit:cover;" />
+      <div class="body">
+        <h4>${loc.name}</h4>
+        <p>${loc.desc}</p>
+        <div class="tags">
+          ${loc.tags.map(t=>`<span class="tag">${t}</span>`).join('')}
+        </div>
+      </div>
+    </div>`;
+
+  const buildIcon = (loc) => L.divIcon({
+    html: `<div class="city-pin">
+      <div class="dot" style="background:${loc.highlight&&highlightedCity==='old-town'?'#2563eb':loc.color};
+        ${loc.highlight&&highlightedCity==='old-town'?'width:22px;height:22px;':''}"></div>
+      <div class="lbl" style="${loc.highlight&&highlightedCity==='old-town'?
+        'background:#2563eb;color:white;':''}">
+        ${loc.name}
+      </div></div>`,
+    className:'',
+    iconSize:[120,60],
+    iconAnchor:[60,52],
+    popupAnchor:[0,-56],
+  });
+
+  useEffect(() => {
+    if (mapInst.current || !mapRef.current) return;
+    mapInst.current = L.map(mapRef.current, {
+      center:[7.88, 98.34], zoom:12,
+      scrollWheelZoom:false, zoomControl:true,
+    });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      attribution:'&copy; CARTO', maxZoom:19,
+    }).addTo(mapInst.current);
+
+    // add markers
+    phuketLocations.forEach((loc, i) => {
+      setTimeout(() => {
+        if (!mapInst.current) return;
+        const m = L.marker(loc.pos, { icon: buildIcon(loc) })
+          .addTo(mapInst.current)
+          .bindPopup(buildPopupHtml(loc), { maxWidth:220, minWidth:200 });
+        if (loc.highlight) m.openPopup();
+        markersRef.current.push({ marker:m, loc });
+      }, 300 + i * 150);
+    });
+
+    return () => {
+      if (mapInst.current) { mapInst.current.remove(); mapInst.current = null; }
+    };
+  }, []);
+
+  // update icon on highlight change
+  useEffect(() => {
+    markersRef.current.forEach(({ marker, loc }) => {
+      marker.setIcon(buildIcon(loc));
+    });
+  }, [highlightedCity]);
+
+  return <div ref={mapRef} style={{width:'100%',height:'100%'}} />;
+}
+
+/* ════════════════════════════════════════════════════════
+   OLD TOWN MATCH
+   ════════════════════════════════════════════════════════ */
+function OldTownMiniMap() {
+  const mapRef = React.useRef(null);
+  React.useEffect(() => {
+    if (mapRef.current._leaflet_id) return;
+    const m = L.map(mapRef.current, {
+      center: [7.885, 98.39], zoom: 12,
+      scrollWheelZoom: false, zoomControl: true,
+      attributionControl: false,
+    });
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+    }).addTo(m);
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:18px;height:18px;background:#e8173a;border-radius:50% 50% 50% 0;
+        transform:rotate(-45deg);border:2.5px solid white;box-shadow:0 3px 8px rgba(0,0,0,0.3)"></div>`,
+      iconSize: [18, 18], iconAnchor: [9, 18],
+    });
+    L.marker([7.885, 98.395], { icon }).addTo(m);
+  }, []);
+  return <div ref={mapRef} style={{width:'100%',height:320,borderRadius:20,overflow:'hidden',
+    boxShadow:'0 4px 20px rgba(0,0,0,0.1)'}}/>;
+}
+
+function OldTownMatch({ onAction }) {
+  const cards = [
+    { img:'./act1.jpg',
+      title:'Book Songkran Activities', loc:'Phuket Old Town',
+      rating:4.5, reviews:120, price:'₹2,823', unit:'Per Person',
+      cta:'Select from 88+ Activities & Tours',
+      badge:'✦ Myra\'s Pick', badgeColor:'#d9f99d', badgeText:'#166534' },
+    { img:'./hotel.webp',
+      title:'Book Hotels & Homestays in Phuket', loc:'Phuket Old Town',
+      rating:4.4, reviews:234, price:'₹10,823', unit:'Per Person',
+      cta:'Select from 25+ Properties',
+      badge:null },
+    { img:'./f2.jpg',
+      title:'Book Holiday Packages for Phuket', loc:'Phuket Old Town',
+      rating:4.4, reviews:234, price:'₹50,000', unit:'Per Person',
+      cta:'Select from 25+ Packages',
+      badge:null },
+  ];
+
+  return (
+    <div className="panel-enter" style={{padding:'24px 28px',maxWidth:860,margin:'0 auto'}}>
+      {/* header */}
+      <h1 style={{fontSize:30,fontWeight:800,color:'#2563eb',letterSpacing:'-0.5px',marginBottom:16}}>
+        Celebrate Songkran in Old Phuket
+      </h1>
+
+      {/* leaflet map */}
+      <div style={{marginBottom:24}}>
+        <OldTownMiniMap/>
+      </div>
+
+      {/* cards */}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:16,alignItems:'stretch'}}>
+        {cards.map((card,i) => (
+          <div key={i} className="card-hover anim-fade-up"
+            style={{animationDelay:`${0.2+i*0.1}s`,background:'white',borderRadius:20,
+              overflow:'hidden',boxShadow:'0 4px 20px rgba(0,0,0,0.09)',
+              border:'1px solid #f1f5f9',
+              display:'flex',flexDirection:'column'}}>
+
+            {/* image */}
+            <div style={{position:'relative',height:170,flexShrink:0}}>
+              <img src={card.img} style={{width:'100%',height:'100%',objectFit:'cover'}} alt=""/>
+              <div style={{position:'absolute',inset:0,
+                background:'linear-gradient(to top,rgba(0,0,0,0.55) 0%,transparent 55%)'}}/>
+              {/* badge */}
+              {card.badge && (
+                <span style={{position:'absolute',top:10,left:10,
+                  background:card.badgeColor,color:card.badgeText,
+                  fontSize:10,fontWeight:700,padding:'3px 10px',borderRadius:9999,
+                  boxShadow:'0 2px 6px rgba(0,0,0,0.12)'}}>
+                  {card.badge}
+                </span>
+              )}
+              {/* rating overlay */}
+              <div style={{position:'absolute',bottom:10,right:10,
+                display:'flex',alignItems:'center',gap:4,
+                background:'rgba(0,0,0,0.45)',borderRadius:9999,
+                padding:'3px 8px',backdropFilter:'blur(4px)'}}>
+                <span style={{color:'#facc15',fontSize:11}}>★</span>
+                <span style={{color:'white',fontSize:11,fontWeight:700}}>{card.rating}</span>
+                <span style={{color:'rgba(255,255,255,0.7)',fontSize:10}}>({card.reviews} reviews)</span>
+              </div>
+              {/* dots */}
+              <div style={{position:'absolute',bottom:10,left:'50%',transform:'translateX(-50%)',
+                display:'flex',gap:4}}>
+                {[0,1,2].map(d=>(
+                  <div key={d} style={{width: d===0?16:6,height:4,borderRadius:9999,
+                    background: d===0 ? 'white' : 'rgba(255,255,255,0.4)'}}/>
+                ))}
+              </div>
+            </div>
+
+            {/* body */}
+            <div style={{padding:'13px 14px 14px',display:'flex',flexDirection:'column',flex:1}}>
+              <p style={{fontSize:13,fontWeight:700,color:'#0f172a',lineHeight:1.35,marginBottom:6}}>
+                {card.title}
+              </p>
+              <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',
+                marginBottom:6}}>
+                <span style={{fontSize:11,color:'#64748b'}}>📍 {card.loc}</span>
+              </div>
+              <div style={{display:'flex',alignItems:'flex-end',justifyContent:'space-between',
+                marginBottom:10,marginTop:'auto',paddingTop:8,borderTop:'1px solid #f1f5f9'}}>
+                <div>
+                  <p style={{fontSize:10,color:'#94a3b8',textTransform:'uppercase',letterSpacing:0.4,marginBottom:1}}>
+                    Starting From
+                  </p>
+                  <p style={{fontSize:20,fontWeight:900,color:'#0f172a',lineHeight:1}}>{card.price}</p>
+                  <p style={{fontSize:10,color:'#94a3b8'}}>{card.unit}</p>
+                </div>
+              </div>
+              <button onClick={() => onAction(card.title)} className="pill-btn"
+                style={{width:'100%',padding:'9px 0',borderRadius:12,fontSize:11,fontWeight:700,
+                  cursor:'pointer',background:'#2563eb',color:'white',border:'none',
+                  boxShadow:'0 4px 14px rgba(37,99,235,0.25)'}}>
+                {card.cta}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   SKELETON CARDS
+   ════════════════════════════════════════════════════════ */
+function SkeletonCards() {
+  return (
+    <div className="panel-enter" style={{maxWidth:820,margin:'0 auto',padding:'28px 32px'}}>
+      {/* header skeletons */}
+      <div style={{marginBottom:28}}>
+        <div className="skeleton" style={{height:36,width:320,marginBottom:10}}/>
+        <div className="skeleton" style={{height:16,width:210}}/>
+      </div>
+      {/* large card */}
+      <div style={{background:'white',borderRadius:24,overflow:'hidden',boxShadow:'0 4px 24px rgba(0,0,0,0.08)',marginBottom:20}}>
+        <div className="skeleton" style={{height:200,borderRadius:0}}/>
+        <div style={{padding:18,display:'flex',flexDirection:'column',gap:10}}>
+          <div className="skeleton" style={{height:16,width:'70%'}}/>
+          <div className="skeleton" style={{height:13,width:'50%'}}/>
+          <div style={{display:'flex',gap:4}}>
+            {[1,2,3,4,5].map(i => <div key={i} className="skeleton" style={{width:13,height:13,borderRadius:'50%'}}/>)}
+            <div className="skeleton" style={{height:13,width:40,marginLeft:4}}/>
+          </div>
+          <div className="skeleton" style={{height:38,width:'100%',marginTop:4}}/>
+        </div>
+      </div>
+      {/* 2-col */}
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:18}}>
+        {[0,1].map(i => (
+          <div key={i} style={{background:'white',borderRadius:24,overflow:'hidden',
+            boxShadow:'0 4px 24px rgba(0,0,0,0.08)',animationDelay:`${0.1+i*0.08}s`}}>
+            <div className="skeleton" style={{height:150,borderRadius:0}}/>
+            <div style={{padding:16,display:'flex',flexDirection:'column',gap:9}}>
+              <div className="skeleton" style={{height:14,width:'75%'}}/>
+              <div className="skeleton" style={{height:12,width:'55%'}}/>
+              <div className="skeleton" style={{height:36,width:'100%',marginTop:4}}/>
+            </div>
+          </div>
+        ))}
+      </div>
+      {/* loading label */}
+      <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:10,marginTop:28}}>
+        <div className="spinner"/>
+        <p style={{fontSize:13,color:'#64748b',fontWeight:500}}>Finding the best Songkran activities for you…</p>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   RIGHT PANEL wrapper (animated key swap)
+   ════════════════════════════════════════════════════════ */
+function RightPanel({ appState, highlightedCity, onCityClick, onAction }) {
+  const [panelKey, setPanelKey] = useState(appState);
+  const [visible,  setVisible]  = useState(appState);
+
+  useEffect(() => {
+    if (appState === visible) return;
+    setPanelKey(appState);
+    setVisible(appState);
+  }, [appState]);
+
+  const inner = () => {
+    switch (visible) {
+      case 'reel-sent':
+        return (
+          <div style={{display:'flex',alignItems:'center',justifyContent:'center',height:'100%'}}>
+            <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:12}}>
+              <div className="spinner"/>
+              <p style={{fontSize:13,color:'#94a3b8',fontWeight:500}}>Analysing your reel…</p>
+            </div>
+          </div>
+        );
+      case 'songkran-info':
+        return <SongkranInfo onCityClick={onCityClick} />;
+      case 'phuket-zoom':
+      case 'vibe-filter':
+        return (
+          <div style={{padding:24,height:'100%'}}>
+            <div style={{width:'100%',height:'100%',borderRadius:24,overflow:'hidden',
+              boxShadow:'0 8px 32px rgba(0,0,0,0.12)'}}>
+              <PhuketMap highlightedCity={highlightedCity} />
+            </div>
+          </div>
+        );
+      case 'cultural-match':
+        return <OldTownMatch onAction={onAction} />;
+      case 'loading-activities':
+        return <SkeletonCards />;
+      case 'activities':
+        return (
+          <iframe src="./activities.html"
+            style={{width:'100%',height:'100%',border:'none',display:'block'}}
+            title="Activities"/>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div key={panelKey} className="panel-enter" style={{width:'100%',height:'100%',overflowY:'auto'}}>
+      {inner()}
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════
+   APP — state machine
+   ════════════════════════════════════════════════════════ */
+function App() {
+  const [appState, setAppState] = useState('landing');
+  const [messages, setMessages] = useState([]);
+  const [isTyping, setIsTyping] = useState(false);
+  const [highlightedCity, setHighlightedCity] = useState(null);
+
+  const push = useCallback(msg => setMessages(prev => [...prev, msg]), []);
+
+  const botReply = useCallback((msg, delay = 1800) => {
+    setIsTyping(true);
+    setTimeout(() => {
+      setIsTyping(false);
+      push({ ...msg, id: Date.now().toString(), role:'assistant' });
+    }, delay);
+  }, [push]);
+
+  const startChat = useCallback(() => {
+    setAppState('reel-sent');
+    push({
+      id:'1', role:'user', type:'reel',
+      content:"I want to try this... help me plan!",
+      reelImage:'./Reel.png',
+    });
+    botReply({
+      type:'city-suggest',
+      content:"Great! You want to visit **Thailand for Songkran!** 🎉\n\nSongkran is the Thai New Year water festival, celebrated **April 13–16**. Here are the most popular cities:",
+      pills:['Chiang Mai','Bangkok','Phuket'],
+    }, 2000);
+    setTimeout(() => setAppState('songkran-info'), 2200);
+  }, [push, botReply]);
+
+  const selectCity = useCallback(city => {
+    if (city !== 'Phuket') return;
+    push({ id:Date.now().toString(), role:'user', type:'text', content:city });
+    setAppState('phuket-zoom');
+    botReply({
+      type:'vibe-filter',
+      content:"Great choice! **Phuket** has legendary Songkran vibes.\n\nMain spots:\n• **Patong** — high-energy, party crowds, nightlife\n• **Phuket Old Town** — heritage streets, community vibe\n• **Karon/Kata Beach** — relaxed, family-friendly fun\n\nWhat kind of vibe are you looking for?",
+      pills:['Cultural','Party & social','Relaxed','Family Friendly'],
+    }, 1800);
+    setTimeout(() => setAppState('vibe-filter'), 2000);
+  }, [push, botReply]);
+
+  const selectVibe = useCallback(vibe => {
+    push({ id:Date.now().toString(), role:'user', type:'text', content:vibe });
+    setHighlightedCity('old-town');
+    setAppState('cultural-match');
+    botReply({
+      type:'location-match',
+      content:"Your best match: **Phuket Old Town** 🏛️\n\nFor a more cultural Songkran experience, Phuket Old Town is your best bet.",
+      reasons:['Rich local character','Heritage setting','Festive but less chaotic than party zones','Great for exploring on foot'],
+      actionPills:['Flights →','Activities','Hotels →','Holiday Packages →'],
+    }, 2000);
+  }, [push, botReply]);
+
+  const selectAction = useCallback(action => {
+    if (!action.toLowerCase().includes('activit')) return;
+    push({ id:Date.now().toString(), role:'user', type:'text', content:action });
+    setAppState('loading-activities');
+    botReply({
+      type:'text',
+      content:"Let's find the right Songkran activities for you.\n\nWho will you be travelling to Phuket with?",
+      pills:['Solo Woman 👩','Solo Male 👨','Couple 💑','Friends 🎉'],
+    }, 1200);
+    setTimeout(() => setAppState('activities'), 3000);
+  }, [push, botReply]);
+
+  if (appState === 'landing') return <LandingState onStart={startChat} />;
+
+  const hideChat = appState === 'activities';
+
+  return (
+    <div style={{display:'flex',height:'100vh',width:'100vw',overflow:'hidden'}}>
+      {/* left chat panel — hidden once activities iframe loads */}
+      {!hideChat && (
+        <div className="anim-slide-left"
+          style={{width:380,minWidth:380,height:'100%',background:'white',
+            borderRight:'1px solid #f1f5f9',
+            boxShadow:'4px 0 24px rgba(0,0,0,0.06)',zIndex:10}}>
+          <ChatPanel
+            messages={messages}
+            isTyping={isTyping}
+            onSelectCity={selectCity}
+            onSelectVibe={selectVibe}
+            onSelectAction={selectAction}
+          />
+        </div>
+      )}
+
+      {/* right canvas — full width when chat is hidden */}
+      <div style={{flex:1,position:'relative',overflow:'hidden'}}>
+        <RightPanel
+          appState={appState}
+          highlightedCity={highlightedCity}
+          onCityClick={selectCity}
+          onAction={selectAction}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ── Mount ── */
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+</script>
+</body>
+</html>
